@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import shlex
 import sqlite3
 import subprocess
@@ -29,7 +30,7 @@ RCLONE_CONFIG = DATA_DIR / "rclone" / "rclone.conf"
 LOG_DIR = DATA_DIR / "logs"
 ADMIN_USER = os.getenv("ADMIN_USER", "admin")
 APP_PASSWORD = os.getenv("APP_PASSWORD", "")
-SECRET_KEY = os.getenv("SECRET_KEY", "")
+SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_urlsafe(48)
 PODMAN_HOST = os.getenv("PODMAN_HOST", "unix:///run/podman/podman.sock")
 TZ_NAME = os.getenv("TZ", "UTC")
 LOCAL_TZ = ZoneInfo(TZ_NAME)
@@ -39,7 +40,7 @@ RCLONE_CONFIG.parent.mkdir(parents=True, exist_ok=True)
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title=APP_NAME)
-app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY or "unsafe-development-secret-change-me", https_only=False, same_site="lax")
+app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY, https_only=False, same_site="lax")
 templates = Jinja2Templates(directory="app/templates")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 scheduler = BackgroundScheduler(timezone=LOCAL_TZ)
