@@ -4,7 +4,7 @@ A self-hosted backup manager designed for Podman. It provides a web UI for defin
 
 ## Features
 
-- Create, edit, run, enable, and disable backup tasks.
+- Create, run, enable, disable, and delete backup tasks.
 - Local filesystem, mounted NFS/SMB paths, and rclone destinations.
 - rclone-powered cloud remotes and sync/copy backups.
 - Hourly, daily, weekly, monthly, and cron schedules.
@@ -31,8 +31,8 @@ To use Pod Management, mount the host Podman socket at `/run/podman/podman.sock`
 
 ## Storage connections
 
-- **Local / NFS / SMB:** mount the filesystem into the container and reference its container path as a task source or destination. For NFS/SMB, configure the mount on the host and bind-mount it read/write.
-- **rclone:** add a remote in **Connections**. The app stores the rclone configuration under the persistent `/data/rclone` volume. Use rclone's remote name/path syntax, for example `myremote:backups/server`.
+- **Local / NFS / SMB:** mount the filesystem into the container, then register its container path in **Connections**. For NFS/SMB, configure the mount on the host and bind-mount it read/write. The web UI registers and validates an existing mount; it does not run host mount commands.
+- **rclone:** add a remote in **Connections**. The app stores the rclone configuration under the persistent `/data/rclone` volume. Use rclone's remote name/path syntax, for example `myremote:backups/server`. Backups transfer directly to the remote with `rclone copy`; the current version does not create a FUSE-mounted cloud filesystem.
 
 A destination is either a local path or an rclone remote path. Sources are local paths visible inside the container. The app never mounts host shares itself; it manages paths already mounted into the container.
 
