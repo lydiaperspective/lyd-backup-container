@@ -27,7 +27,21 @@
 <label>Connection name<input name="name" placeholder="nas-backups" required></label><label>Connection type<select name="remote_type"><option value="local">Local disk (SATA / USB)</option><option value="nfs">NFS mount</option><option value="smb">Samba / SMB mount</option></select></label>
 <label class="span-2">Mounted path inside container<input name="remote_path" placeholder="/mnt/destinations/nas" required><small>The path must already exist inside the container and be mounted read/write where backups should be stored.</small></label>
 <div class="span-2 form-footer"><button class="secondary" type="submit">Register storage path</button></div></form>
-<form class="form-grid connection-form" method="post" action="/connections/rclone"><label>Remote name<input name="name" placeholder="mycloud" required></label><label>Provider / type<input name="remote_type" placeholder="s3, drive, sftp…" required></label><label>Remote path<input name="remote_path" placeholder="mycloud:backups"></label><label class="span-2">rclone config section (INI)<textarea name="config" rows="5" placeholder="[mycloud]&#10;type = s3&#10;provider = Other&#10;..."></textarea><small>Paste the [remote-name] section created by rclone config. Treat this as a secret; access is restricted to signed-in users.</small></label><div class="span-2 form-footer"><button class="secondary" type="submit">Add rclone connection</button></div></form></section>
+<form class="form-grid connection-form" method="post" action="/connections/rclone/wizard" id="rclone-wizard">
+<label>Remote name<input name="name" placeholder="mycloud" required pattern="[A-Za-z0-9_-]{1,40}"></label>
+<label>Storage provider<select name="remote_type" id="rclone-provider"><option value="drive">Google Drive</option><option value="onedrive">Microsoft OneDrive</option><option value="dropbox">Dropbox</option><option value="s3">Amazon S3 / S3-compatible</option><option value="b2">Backblaze B2</option><option value="sftp">SFTP</option><option value="webdav">WebDAV</option></select></label>
+<div class="span-2"><p class="muted" id="rclone-provider-help">OAuth remote. Generate an authorization token on a computer with a browser, then paste it here.</p></div>
+<div class="span-2 form-grid" id="rclone-fields"></div>
+<input type="hidden" name="options" id="rclone-options">
+<div class="span-2 form-footer"><button class="secondary" type="submit">Create rclone remote</button></div>
+</form>
+<div class="rclone-tools">
+<label>Remote to test<select id="rclone-test-name">{% for c in connections if c.remote_type in ['drive','onedrive','dropbox','s3','b2','sftp','webdav'] %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></label>
+<button class="ghost small-btn" type="button" onclick="testRclone()">Test connection</button><span id="rclone-test-result" class="muted" aria-live="polite"></span>
+<label>Browse remote<select id="rclone-browse-name">{% for c in connections if c.remote_type in ['drive','onedrive','dropbox','s3','b2','sftp','webdav'] %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></label>
+<div class="browse-controls"><input id="rclone-browse-path" placeholder="Folder path (blank for remote root)"><button class="ghost small-btn" type="button" onclick="browseRclone()">Browse folders</button></div>
+<pre id="rclone-browse-results" class="browse-results" aria-live="polite">Choose a remote and browse to inspect its folders.</pre>
+</div></section>
 
 <section class="panel"><div class="section-heading"><div><p class="eyebrow">AUDIT TRAIL</p><h2>Backup history</h2></div><span class="pill">Latest 30 runs</span></div>{% if runs %}<div class="table-wrap"><table><thead><tr><th>Task</th><th>Started</th><th>Duration</th><th>Result</th><th>Progress / size</th><th>Details</th></tr></thead><tbody>{% for run in runs %}<tr><td><strong>{{ run.task_name }}</strong></td><td>{{ run.started_at }}</td><td>{% if run.duration_seconds is not none %}{{ (run.duration_seconds // 60)|int }}m {{ (run.duration_seconds % 60)|int }}s{% else %}—{% endif %}</td><td><span class="status {{ run.status }}">{{ run.status|capitalize }}</span></td><td>{% if run.status == 'running' %}<div class="progress mini"><span style="width:{{ run.progress }}%"></span></div>{{ run.progress|round(1) }}%{% else %}{{ run.backup_size or run.transferred or '—' }}{% endif %}</td><td><a class="text-link" href="/runs/{{ run.id }}/log" target="_blank">View log</a>{% if run.error %}<small class="error-text">{{ run.error }}</small>{% endif %}{% if run.failed_files %}<small class="error-text">Issues: {{ run.failed_files[:180] }}</small>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-inline">Backup runs will appear here after the first task starts.</div>{% endif %}</section>
 <footer> {{ app_name }} <span>·</span> Self-hosted backup management</footer></main>
@@ -37,4 +51,52 @@ function updateSchedule(){const t=typeSelect.value;document.getElementById('cron
 typeSelect.addEventListener('change',updateSchedule);updateSchedule();
 async function poll(){try{const r=await fetch('/api/status');if(!r.ok)return;const d=await r.json();for(const [id,v] of Object.entries(d.active)){const p=document.getElementById('progress-'+id),b=document.getElementById('bar-'+id),l=document.getElementById('line-'+id);if(p)p.textContent=(v.progress||0).toFixed(1)+'%';if(b)b.style.width=(v.progress||0)+'%';if(l)l.textContent=v.line||'Running';}}catch(e){}}
 setInterval(poll,2000);
+const providerFields={
+ drive:[['client_id','Client ID','text',false],['client_secret','Client secret','password',false],['token','OAuth token','textarea',true],['scope','Drive scope (optional)','text',false]],
+ onedrive:[['client_id','Client ID','text',false],['client_secret','Client secret','password',false],['token','OAuth token','textarea',true],['drive_type','Drive type (optional)','text',false],['drive_id','Drive ID (optional)','text',false]],
+ dropbox:[['client_id','App key (optional)','text',false],['client_secret','App secret (optional)','password',false],['token','OAuth token','textarea',true]],
+ s3:[['provider','S3 provider (e.g. AWS, Other)','text',true],['access_key_id','Access key ID','text',false],['secret_access_key','Secret access key','password',false],['region','Region','text',false],['endpoint','Endpoint (for S3-compatible storage)','text',false]],
+ b2:[['account','Account ID','text',true],['key','Application key','password',true]],
+ sftp:[['host','Server hostname','text',true],['user','Username','text',true],['port','Port (optional)','number',false],['pass','Password (optional)','password',false],['key_file','Private key file path inside container (optional)','text',false]],
+ webdav:[['url','Server URL','url',true],['vendor','Vendor (e.g. nextcloud, owncloud, other)','text',true],['user','Username (optional)','text',false],['pass','Password (optional)','password',false]]
+};
+function renderRcloneFields(){
+ const kind=document.getElementById('rclone-provider').value, host=document.getElementById('rclone-fields');
+ host.innerHTML='';
+ const oauth=['drive','onedrive','dropbox'].includes(kind);
+ document.getElementById('rclone-provider-help').textContent=oauth
+  ? 'OAuth setup: run rclone authorize "'+kind+'" on a computer with a browser, then paste the complete token output below. You can optionally supply your own provider app credentials.'
+  : 'Enter the connection details for this provider. Only the fields relevant to the selected provider are shown.';
+ for(const [key,label,type,required] of providerFields[kind]){
+  const wrap=document.createElement('label');wrap.textContent=label;
+  let input;
+  if(type==='textarea'){input=document.createElement('textarea');input.rows=4;}
+  else {input=document.createElement('input');input.type=type;}
+  input.dataset.rcloneOption=key;input.className='rclone-option';input.required=required;
+  if(key==='provider')input.value='AWS';
+  if(key==='port')input.value='22';
+  if(key==='vendor')input.value='other';
+  wrap.appendChild(input);host.appendChild(wrap);
+ }
+}
+document.getElementById('rclone-provider').addEventListener('change',renderRcloneFields);renderRcloneFields();
+document.getElementById('rclone-wizard').addEventListener('submit',e=>{
+ const options={};document.querySelectorAll('.rclone-option').forEach(el=>{if(el.value.trim())options[el.dataset.rcloneOption]=el.value.trim();});
+ document.getElementById('rclone-options').value=JSON.stringify(options);
+});
+async function testRclone(){
+ const name=document.getElementById('rclone-test-name').value, out=document.getElementById('rclone-test-result');
+ if(!name){out.textContent='Add a remote first.';return;}
+ out.textContent='Testing…';
+ try{const r=await fetch('/connections/rclone/'+encodeURIComponent(name)+'/test',{method:'POST'}),d=await r.json();out.textContent=d.message;}
+ catch(e){out.textContent='Test request failed.';}
+}
+async function browseRclone(){
+ const name=document.getElementById('rclone-browse-name').value,path=document.getElementById('rclone-browse-path').value,out=document.getElementById('rclone-browse-results');
+ out.textContent='Loading folders…';
+ try{const r=await fetch('/connections/rclone/'+encodeURIComponent(name)+'/browse?path='+encodeURIComponent(path)),d=await r.json();
+  if(!r.ok)throw new Error(d.message||'Browse failed');
+  out.textContent=d.folders.length?d.folders.join('\\n'):'No folders found at this location.';
+ }catch(e){out.textContent=e.message;}
+}
 </script></body></html>
