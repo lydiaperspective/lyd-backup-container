@@ -41,6 +41,7 @@ LOG_DIR.mkdir(parents=True, exist_ok=True)
 app = FastAPI(title=APP_NAME)
 app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY or "unsafe-development-secret-change-me", https_only=False, same_site="lax")
 templates = Jinja2Templates(directory="app/templates")
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
 scheduler = BackgroundScheduler(timezone=LOCAL_TZ)
 scheduler.start()
 
@@ -162,6 +163,21 @@ def run_command(args: list[str], timeout: int = 120) -> subprocess.CompletedProc
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=env, check=False)
 
 
+def podman_target_command(target: str, action: str) -> list[str]:
+    # Prefixes distinguish a Compose project from a pod or individual container.
+    if target.startswith("compose:"):
+        project = target.split(":", 1)[1].strip()
+        if not project:
+            raise RuntimeError("Empty Podman Compose project name.")
+        return ["podman", "compose", "-p", project, action]
+    if target.startswith("pod:"):
+        pod = target.split(":", 1)[1].strip()
+        if not pod:
+            raise RuntimeError("Empty Podman pod name.")
+        return ["podman", "pod", action, pod]
+    return ["podman", action, "--time", "30", target] if action == "stop" else ["podman", action, target]
+
+
 def parse_progress(line: str) -> tuple[float | None, str, str]:
     match = re.search(r"Transferred:\s*([^/]+?)\s*/\s*([^,]+?),\s*([\d.]+)%", line)
     if match:
@@ -209,8 +225,9 @@ def run_task(task_id: int) -> None:
         transferred = total = ""
         try:
             for target in targets:
-                result = run_command(["podman", "stop", "--time", "30", target], timeout=180)
-                output_lines.append(f"$ podman stop {target}\n{result.stdout}{result.stderr}")
+                command = podman_target_command(target, "stop")
+                result = run_command(command, timeout=300)
+                output_lines.append(f"$ {shlex.join(command)}\n{result.stdout}{result.stderr}")
                 if result.returncode != 0:
                     raise RuntimeError(f"Could not stop Podman target '{target}': {result.stderr.strip()}")
                 stopped.append(target)
@@ -256,8 +273,9 @@ def run_task(task_id: int) -> None:
         finally:
             for target in reversed(stopped):
                 try:
-                    result = run_command(["podman", "start", target], timeout=180)
-                    output_lines.append(f"$ podman start {target}\n{result.stdout}{result.stderr}")
+                    command = podman_target_command(target, "start")
+                    result = run_command(command, timeout=300)
+                    output_lines.append(f"$ {shlex.join(command)}\n{result.stdout}{result.stderr}")
                     if result.returncode != 0:
                         final_status = "failed"
                         error = (error + "; " if error else "") + f"Could not restart '{target}': {result.stderr.strip()}"
