@@ -9,3 +9,66 @@
 .browse-controls{display:flex;gap:8px;grid-column:2 / 4}
 .browse-results{grid-column:1 / -1;background:#f5f8f5;border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:48px;font:12px/1.5 monospace;color:#52645a}
 @media(max-width:760px){.rclone-tools{grid-template-columns:1fr}.browse-controls{grid-column:1}.browse-results{grid-column:1}}
+
+
+/* Theme selector */
+.theme-control{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;font-weight:600}
+.theme-control select{border:1px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);padding:7px 9px;font:12px 'DM Sans'}
+:root[data-theme="dark"]{
+ color-scheme:dark;
+ --ink:#e5eee8;--muted:#a0afa6;--line:#34443a;--paper:#111914;--green:#65c995;--green2:#203b2d;--white:#1b2720;--red:#f08b83;--shadow:0 12px 36px rgba(0,0,0,.22)
+}
+:root[data-theme="dark"] .topbar,
+:root[data-theme="dark"] .stat,
+:root[data-theme="dark"] .panel,
+:root[data-theme="dark"] .login-card{background:var(--white)}
+:root[data-theme="dark"] .ghost{background:#2a382f;color:#d5e1d9}
+:root[data-theme="dark"] .secondary{background:#294636;color:#a7e2c0}
+:root[data-theme="dark"] .pill,
+:root[data-theme="dark"] .meta span,
+:root[data-theme="dark"] .task-icon,
+:root[data-theme="dark"] .empty-icon{background:#293a30;color:#b7dfc7}
+:root[data-theme="dark"] .path,
+:root[data-theme="dark"] .form-grid label,
+:root[data-theme="dark"] .login-card label,
+:root[data-theme="dark"] .rclone-tools label{color:#c2d0c7}
+:root[data-theme="dark"] .form-grid input,
+:root[data-theme="dark"] .form-grid select,
+:root[data-theme="dark"] .form-grid textarea,
+:root[data-theme="dark"] .login-card input,
+:root[data-theme="dark"] .rclone-tools select,
+:root[data-theme="dark"] .rclone-tools input,
+:root[data-theme="dark"] .theme-control select{background:#131d17;color:var(--ink);border-color:var(--line)}
+:root[data-theme="dark"] .browse-results{background:#131d17;color:#c2d0c7}
+:root[data-theme="dark"] td{border-bottom-color:#2b3930}
+:root[data-theme="dark"] .status.enabled,
+:root[data-theme="dark"] .status.success{background:#214632;color:#a6e4bd}
+:root[data-theme="dark"] .status.paused{background:#443b27;color:#e2cc8f}
+:root[data-theme="dark"] .status.running{background:#263d5c;color:#b8d4ff}
+:root[data-theme="dark"] .status.failed{background:#4b2928;color:#ffb9b2}
+@media(prefers-color-scheme:dark){
+ :root:not([data-theme="light"]):not([data-theme="dark"]){color-scheme:dark;--ink:#e5eee8;--muted:#a0afa6;--line:#34443a;--paper:#111914;--green:#65c995;--green2:#203b2d;--white:#1b2720;--red:#f08b83;--shadow:0 12px 36px rgba(0,0,0,.22)}
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .topbar,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .stat,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .panel,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .login-card{background:var(--white)}
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .ghost{background:#2a382f;color:#d5e1d9}
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .secondary{background:#294636;color:#a7e2c0}
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .pill,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .meta span,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .task-icon,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .empty-icon{background:#293a30;color:#b7dfc7}
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .path,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .form-grid label,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .login-card label,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .rclone-tools label{color:#c2d0c7}
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .form-grid input,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .form-grid select,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .form-grid textarea,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .login-card input,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .rclone-tools select,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .rclone-tools input,
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .theme-control select{background:#131d17;color:var(--ink);border-color:var(--line)}
+ :root:not([data-theme="light"]):not([data-theme="dark"]) .browse-results{background:#131d17;color:#c2d0c7}
+ :root:not([data-theme="light"]):not([data-theme="dark"]) td{border-bottom-color:#2b3930}
+}
