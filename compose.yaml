@@ -12,9 +12,18 @@ services:
       - "${APP_PORT:-8080}:8080"
     volumes:
       - lyd-backup-data:/data:Z
-      # Add one or more host paths. Use :ro for sources where possible.
-      - /path/to/source:/mnt/sources/example:ro
-      - /path/to/backup-destination:/mnt/destinations/local
+      # Backup sources: read-only inside the application container.
+      - /var/lydsrv/Config:/sources/Config:ro
+      - /var/lydsrv/Storage:/sources/Storage:ro
+      - /var/lydsrv/Media:/sources/Media:ro
+      - /var/lydsrv/Pictures:/sources/Pictures:ro
+      - /var/lydsrv/Pods:/sources/Pods:ro
+      - /var/lydsrv/Backups:/sources/Backups:ro
+      # Local USB RAID destination: writable.
+      - /var/lydsrv/Mnt/USBRaid:/destinations/USBRaid
+      # Host directory where your rclone-mounted destinations are available.
+      # Change the left-hand path if your host mountpoint differs.
+      - /var/lydsrv/Mnt/Rclone:/destinations/rclone
       # Optional: Podman socket for Pod Management (powerful host access).
       # - /run/user/1000/podman/podman.sock:/run/podman/podman.sock
     security_opt:
