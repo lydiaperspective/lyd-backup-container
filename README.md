@@ -56,6 +56,13 @@ To use Pod Management, mount the host Podman socket at `/run/podman/podman.sock`
 
 A destination can be a local path or an rclone remote path. Sources are local paths visible inside the container. The app does not mount host shares or rclone FUSE mounts itself.
 
+## Rclone Manager
+
+The **Storage connections** area includes a guided Rclone Manager for Google Drive, OneDrive, Dropbox, Amazon S3 / S3-compatible storage, Backblaze B2, SFTP, and WebDAV. Create remotes from provider-specific forms, test connectivity, and browse remote folders. Remote configuration is stored in the persistent `/data/rclone/rclone.conf` file with restrictive file permissions.
+
+For OAuth-backed providers (Google Drive, OneDrive, and Dropbox), the container uses rclone's headless authorization flow. On a computer with a browser and a compatible rclone installation, run the command shown in the UI, such as `rclone authorize "drive"`. Paste only the JSON token value from the command output into the OAuth token field. The token is a credential; do not share it or include it in screenshots or logs. See the [rclone headless remote setup guide](https://rclone.org/remote_setup/) for details.
+
+The UI tests remotes by listing their root and browses directories using rclone. A successful test confirms the configured remote can be accessed; it does not guarantee that every folder is writable. Use a small test backup before relying on a new destination.
 ## Scheduling
 
 Schedules are evaluated in the container's local timezone. Set `TZ` in `.env` (for example `America/Edmonton`) to control it. Cron expressions use the standard five-field format.
