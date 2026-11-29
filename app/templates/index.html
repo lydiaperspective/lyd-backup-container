@@ -18,7 +18,7 @@
 <label id="time-field">Backup time (24-hour)<input type="time" name="schedule_time" value="02:00"></label>
 <label id="day-field">Day of week / month<input name="schedule_day" value="0" placeholder="Weekly: mon-sun; Monthly: 1-28"><small>Weekly accepts mon–sun; monthly accepts 1–28.</small></label>
 <label id="cron-field" class="hidden">Cron (minute hour day month weekday)<input name="cron_expr" placeholder="0 2 * * *"></label>
-<label class="span-2">Podman management — optional<input name="podman_targets" placeholder="container-name, another-container"><small>Comma-separated container or pod names. They are stopped before backup and restarted afterward. Requires the Podman socket.</small></label>
+<label class="span-2">Podman management — optional<input name="podman_targets" placeholder="container-name, another-container"><small>Comma-separated targets: use compose:PROJECT for a Compose stack, pod:PODNAME for a pod, or a container name. They are stopped before backup and restarted afterward. Requires the Podman socket.</small></label>
 <div class="span-2 form-footer"><button class="primary" type="submit">Create backup task</button></div></form></section>
 
 <section class="panel"><div class="section-heading"><div><p class="eyebrow">DESTINATIONS</p><h2>Storage connections</h2></div><span class="pill">{{ connections|length }} rclone remotes</span></div><p class="muted">Local disks, NFS and Samba shares are mounted by Podman and used as paths. Add rclone remotes here by supplying an rclone configuration section.</p>
