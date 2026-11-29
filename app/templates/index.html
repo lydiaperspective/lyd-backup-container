@@ -65,7 +65,7 @@ function renderRcloneFields(){
  host.innerHTML='';
  const oauth=['drive','onedrive','dropbox'].includes(kind);
  document.getElementById('rclone-provider-help').textContent=oauth
-  ? 'OAuth setup: run rclone authorize "'+kind+'" on a computer with a browser, then paste the complete token output below. You can optionally supply your own provider app credentials.'
+  ? 'OAuth setup: run rclone authorize "'+kind+'" on a computer with a browser, then paste only the JSON token value shown between the output markers below. You can optionally supply your own provider app credentials.'
   : 'Enter the connection details for this provider. Only the fields relevant to the selected provider are shown.';
  for(const [key,label,type,required] of providerFields[kind]){
   const wrap=document.createElement('label');wrap.textContent=label;
