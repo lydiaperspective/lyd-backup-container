@@ -425,6 +425,26 @@ def add_rclone_connection(
     return RedirectResponse("/", status_code=303)
 
 
+@app.post("/connections/path")
+def add_path_connection(
+    request: Request, name: str = Form(...), remote_type: str = Form(...), remote_path: str = Form(...)
+):
+    require_auth(request)
+    name = name.strip()
+    kind = remote_type.strip().lower()
+    path = remote_path.strip()
+    if kind not in {"local", "nfs", "smb"}:
+        raise HTTPException(400, "Connection type must be local, nfs, or smb.")
+    if not name or not path.startswith("/"):
+        raise HTTPException(400, "Provide a connection name and an absolute path inside the container.")
+    if not Path(path).exists():
+        raise HTTPException(400, f"Path is not mounted or does not exist inside the container: {path}")
+    with db() as conn:
+        conn.execute("INSERT INTO connections(name,remote_type,remote_path,created_at) VALUES(?,?,?,?)",
+                     (name, kind, path, now_iso()))
+    return RedirectResponse("/", status_code=303)
+
+
 @app.post("/connections/{connection_id}/delete")
 def delete_connection(request: Request, connection_id: int):
     require_auth(request)
