@@ -25,7 +25,9 @@ A self-hosted backup manager designed for Podman. It provides a web UI for defin
 
 4. Open `http://localhost:8080` and sign in with `ADMIN_USER` / `APP_PASSWORD`.
 
-The application container includes rclone and the Podman client. To use Pod Management, mount the host Podman socket at `/run/podman/podman.sock` and set `PODMAN_HOST=unix:///run/podman/podman.sock`. Socket access is highly privileged; only enable it on a trusted host and protect the UI with a strong password.
+The application container includes rclone and the Podman client. To pause a target during a task, enter comma-separated values in the Podman management field: `compose:project-name` for a Podman Compose project, `pod:pod-name` for a pod, or a container name for an individual container. The target is started again after the backup, including after a backup error.
+
+To use Pod Management, mount the host Podman socket at `/run/podman/podman.sock` and set `PODMAN_HOST=unix:///run/podman/podman.sock`. Socket access is highly privileged; only enable it on a trusted host and protect the UI with a strong password.
 
 ## Storage connections
 
