@@ -8,6 +8,9 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      PODMAN_HOST: unix:///run/podman/podman.sock
+      CONTAINER_HOST: unix:///run/podman/podman.sock
     ports:
       - "${APP_PORT:-8080}:8080"
     volumes:
@@ -24,13 +27,11 @@ services:
       # Host directory where your rclone-mounted destinations are available.
       # Change the left-hand path if your host mountpoint differs.
       - /var/lydsrv/Mnt/Rclone:/destinations/rclone
-      # Optional: Podman socket for Pod Management (powerful host access).
-      # - /run/user/1000/podman/podman.sock:/run/podman/podman.sock
+      # Rootful Podman socket: allows control of host containers and pods.
+      - /run/podman/podman.sock:/run/podman/podman.sock
     security_opt:
       - no-new-privileges:true
-    # Uncomment and configure when using the Podman socket:
-    # environment:
-    #   PODMAN_HOST: unix:///run/podman/podman.sock
+      - label=disable
 
 volumes:
   lyd-backup-data:
