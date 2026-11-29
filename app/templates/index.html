@@ -5,14 +5,15 @@
 <section class="stats"><article class="stat"><span class="stat-label">Backup tasks</span><strong>{{ tasks|length }}</strong><small>Configured schedules</small></article><article class="stat"><span class="stat-label">Storage connections</span><strong>{{ connections|length }}</strong><small>rclone remotes</small></article><article class="stat"><span class="stat-label">Recent runs</span><strong>{{ runs|length }}</strong><small>Latest 30 results</small></article><article class="stat"><span class="stat-label">Running now</span><strong>{{ active|length }}</strong><small>Active backup jobs</small></article></section>
 
 <section class="panel"><div class="section-heading"><div><p class="eyebrow">AUTOMATION</p><h2>Backup tasks</h2></div><span class="pill">{{ tasks|length }} configured</span></div>
-{% if tasks %}<div class="task-list">{% for task in tasks %}<article class="task-card"><div class="task-main"><div class="task-icon">↗</div><div class="task-info"><h3>{{ task.name }}</h3><p class="path">{{ task.source }} <span>→</span> {{ task.destination }}</p><div class="meta"><span>{{ task.schedule_type|capitalize }}{% if task.schedule_type != 'hourly' %} · {{ task.schedule_time }}{% endif %}</span>{% if task.podman_targets %}<span>Podman: {{ task.podman_targets }}</span>{% endif %}{% if task.excludes %}<span>Excludes: {{ task.excludes }}</span>{% endif %}</div></div></div><div class="task-actions"><span class="status {% if task.enabled %}enabled{% else %}paused{% endif %}">{{ 'Enabled' if task.enabled else 'Paused' }}</span><form method="post" action="/tasks/{{ task.id }}/run"><button class="primary small-btn" type="submit" {% if task.id|string in active %}disabled{% endif %}>Run now</button></form><form method="post" action="/tasks/{{ task.id }}/toggle"><button class="ghost small-btn" type="submit">{{ 'Pause' if task.enabled else 'Enable' }}</button></form><form method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Delete this backup task? History will be retained.')"><button class="danger-link" type="submit">Delete</button></form></div>
-{% if task.id|string in active %}<div class="progress-wrap"><div class="progress-label"><span>Backup in progress</span><strong id="progress-{{ task.id }}">{{ active[task.id|string].progress|round(1) }}%</strong></div><div class="progress"><span id="bar-{{ task.id }}" style="width:{{ active[task.id|string].progress }}%"></span></div><small id="line-{{ task.id }}">{{ active[task.id|string].line }}</small></div>{% endif %}
+{% if tasks %}<div class="task-list">{% for task in tasks %}<article class="task-card"><div class="task-main"><div class="task-icon">↗</div><div class="task-info"><h3>{{ task.name }}</h3><p class="path">{{ task.source }} <span>→</span> {{ task.destination }}</p><div class="meta"><span>{{ task.schedule_type|capitalize }}{% if task.schedule_type != 'hourly' %} · {{ task.schedule_time }}{% endif %}</span><span>{{ 'Versioned' if task.backup_mode == 'versioned' else 'Copy' }} backup</span>{% if task.podman_targets %}<span>Podman: {{ task.podman_targets }}</span>{% endif %}{% if task.excludes %}<span>Excludes: {{ task.excludes }}</span>{% endif %}</div></div></div><div class="task-actions"><span class="status {% if task.enabled %}enabled{% else %}paused{% endif %}">{{ 'Enabled' if task.enabled else 'Paused' }}</span><form method="post" action="/tasks/{{ task.id }}/run"><button class="primary small-btn" type="submit" {% if task.id|string in active %}disabled{% endif %}>Run now</button></form><form method="post" action="/tasks/{{ task.id }}/toggle"><button class="ghost small-btn" type="submit">{{ 'Pause' if task.enabled else 'Enable' }}</button></form><form method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Delete this backup task? History will be retained.')"><button class="danger-link" type="submit">Delete</button></form></div>
+<div class="progress-wrap {% if task.id|string not in active %}hidden{% endif %}" id="progress-wrap-{{ task.id }}"><div class="progress-label"><span>Backup in progress</span><strong id="progress-{{ task.id }}">{{ active[task.id|string].progress|round(1) if task.id|string in active else 0 }}%</strong></div><div class="progress"><span id="bar-{{ task.id }}" style="width:{{ active[task.id|string].progress if task.id|string in active else 0 }}%"></span></div><small id="transfer-{{ task.id }}">{% if task.id|string in active %}{{ active[task.id|string].transferred }} / {{ active[task.id|string].total }}{% endif %}</small><small id="line-{{ task.id }}">{% if task.id|string in active %}{{ active[task.id|string].line }}{% endif %}</small></div>
 </article>{% endfor %}</div>{% else %}<div class="empty"><div class="empty-icon">＋</div><h3>No backup tasks yet</h3><p>Create your first task to start protecting your data.</p></div>{% endif %}</section>
 
 <section class="panel" id="new-task"><div class="section-heading"><div><p class="eyebrow">CONFIGURATION</p><h2>Create a backup task</h2></div></div><form class="form-grid" method="post" action="/tasks">
 <label class="span-2">Task name<input name="name" placeholder="e.g. Home Assistant backup" required></label>
 <label>Source location<input name="source" placeholder="/mnt/sources/app-data" required><small>Path inside this container.</small></label>
-<label>Destination location<input name="destination" placeholder="/mnt/destinations/backups or remote:backups" required><small>Local path or configured rclone remote.</small></label>
+<label>Destination location<input id="task-destination" name="destination" list="destination-suggestions" autocomplete="off" placeholder="/mnt/destinations/backups or gdrive:/Backups" required><datalist id="destination-suggestions"></datalist><small>Start typing a configured remote path to suggest existing folders.</small></label>
+<label>Backup mode<select name="backup_mode"><option value="copy" selected>Copy — update changed files</option><option value="versioned">Versioned — keep a dated folder for every run</option></select><small>Versioned backups are stored under a timestamped versions folder inside this destination.</small></label>
 <label class="span-2">Ignored folders and files<input name="excludes" placeholder="example.json, cache, temp/**"><small>Comma-separated rclone exclude patterns.</small></label>
 <label>Backup frequency<select name="schedule_type" id="schedule-type"><option value="hourly">Hourly</option><option value="daily" selected>Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="cron">Cron expression</option></select></label>
 <label id="time-field">Backup time (24-hour)<input type="time" name="schedule_time" value="02:00"></label>
@@ -64,8 +65,8 @@ themeSelect.addEventListener('change',()=>{
 const typeSelect=document.getElementById('schedule-type');
 function updateSchedule(){const t=typeSelect.value;document.getElementById('cron-field').classList.toggle('hidden',t!=='cron');document.getElementById('time-field').classList.toggle('hidden',t==='cron');document.getElementById('day-field').classList.toggle('hidden',t==='hourly'||t==='daily'||t==='cron');}
 typeSelect.addEventListener('change',updateSchedule);updateSchedule();
-async function poll(){try{const r=await fetch('/api/status');if(!r.ok)return;const d=await r.json();for(const [id,v] of Object.entries(d.active)){const p=document.getElementById('progress-'+id),b=document.getElementById('bar-'+id),l=document.getElementById('line-'+id);if(p)p.textContent=(v.progress||0).toFixed(1)+'%';if(b)b.style.width=(v.progress||0)+'%';if(l)l.textContent=v.line||'Running';}}catch(e){}}
-setInterval(poll,2000);
+async function poll(){try{const r=await fetch('/api/status');if(!r.ok)return;const d=await r.json();for(const [id,v] of Object.entries(d.active)){const wrap=document.getElementById('progress-wrap-'+id),p=document.getElementById('progress-'+id),b=document.getElementById('bar-'+id),l=document.getElementById('line-'+id),t=document.getElementById('transfer-'+id);if(wrap)wrap.classList.remove('hidden');if(p)p.textContent=(v.progress||0).toFixed(1)+'%';if(b)b.style.width=(v.progress||0)+'%';if(l)l.textContent=v.line||'Running';if(t)t.textContent=(v.transferred||'')+(v.total?' / '+v.total:'');}}catch(e){}}
+setInterval(poll,1000);
 const providerFields={
  drive:[['client_id','Client ID','text',false],['client_secret','Client secret','password',false],['token','OAuth token','textarea',true],['scope','Drive scope (optional)','text',false]],
  onedrive:[['client_id','Client ID','text',false],['client_secret','Client secret','password',false],['token','OAuth token','textarea',true],['drive_type','Drive type (optional)','text',false],['drive_id','Drive ID (optional)','text',false]],
@@ -106,6 +107,31 @@ async function testRclone(){
  try{const r=await fetch('/connections/rclone/'+encodeURIComponent(name)+'/test',{method:'POST'}),d=await r.json();out.textContent=d.message;}
  catch(e){out.textContent='Test request failed.';}
 }
+const destinationInput=document.getElementById('task-destination');
+let suggestTimer=null;
+destinationInput.addEventListener('input',()=>{
+ clearTimeout(suggestTimer);
+ suggestTimer=setTimeout(async()=>{
+  const value=destinationInput.value.trim(),colon=value.indexOf(':');
+  const list=document.getElementById('destination-suggestions');
+  list.innerHTML='';
+  if(colon<1)return;
+  const remote=value.slice(0,colon),remoteNames=[...document.querySelectorAll('#rclone-browse-name option')].map(o=>o.value);
+  if(!remoteNames.includes(remote))return;
+  const remotePath=value.slice(colon+1).replace(/^\//,'');
+  const slash=remotePath.lastIndexOf('/'),parent=slash>=0?remotePath.slice(0,slash):'',prefix=slash>=0?remotePath.slice(slash+1):remotePath;
+  try{
+   const url='/connections/rclone/'+encodeURIComponent(remote)+'/suggest?path='+encodeURIComponent(parent)+'&prefix='+encodeURIComponent(prefix);
+   const response=await fetch(url),data=await response.json();
+   if(!response.ok)return;
+   for(const folder of data.folders||[]){
+    const option=document.createElement('option');
+    option.value=remote+':'+(parent?parent+'/':'')+folder+'/';
+    list.appendChild(option);
+   }
+  }catch(e){}
+ },300);
+});
 async function browseRclone(){
  const name=document.getElementById('rclone-browse-name').value,path=document.getElementById('rclone-browse-path').value,out=document.getElementById('rclone-browse-results');
  out.textContent='Loading folders…';
