@@ -42,7 +42,9 @@ Create tasks using the **container paths** in the table. For example, to back up
    podman compose up -d --build
    ```
 
-4. Open `http://localhost:8080` and sign in with `ADMIN_USER` / `APP_PASSWORD`.
+4. Open `http://localhost:8083` and sign in with `ADMIN_USER` / `APP_PASSWORD`.
+
+The WebUI is published on host port **8083** by default and forwarded to port 8080 inside the container. Set `APP_PORT` in your `.env` file to override the host port.
 
 The application container includes rclone and the Podman client. To pause a target during a task, enter comma-separated values in the Podman management field: `compose:project-name` for a Podman Compose project, `pod:pod-name` for a pod, or a container name for an individual container. The target is started again after the backup, including after a backup error.
 
@@ -63,6 +65,7 @@ The **Storage connections** area includes a guided Rclone Manager for Google Dri
 For OAuth-backed providers (Google Drive, OneDrive, and Dropbox), the container uses rclone's headless authorization flow. On a computer with a browser and a compatible rclone installation, run the command shown in the UI, such as `rclone authorize "drive"`. Paste only the JSON token value from the command output into the OAuth token field. The token is a credential; do not share it or include it in screenshots or logs. See the [rclone headless remote setup guide](https://rclone.org/remote_setup/) for details.
 
 The UI tests remotes by listing their root and browses directories using rclone. A successful test confirms the configured remote can be accessed; it does not guarantee that every folder is writable. Use a small test backup before relying on a new destination.
+
 ## Scheduling
 
 Schedules are evaluated in the container's local timezone. Set `TZ` in `.env` (for example `America/Edmonton`) to control it. Cron expressions use the standard five-field format.
@@ -84,3 +87,4 @@ python -m venv .venv
 pip install -r requirements.txt
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8080
 ```
+
