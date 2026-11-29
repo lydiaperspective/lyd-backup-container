@@ -1,0 +1,27 @@
+services:
+  lyd-backup:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/lyd-backup-container:latest
+    container_name: lyd-backup
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    volumes:
+      - lyd-backup-data:/data:Z
+      # Add one or more host paths. Use :ro for sources where possible.
+      - /path/to/source:/mnt/sources/example:ro
+      - /path/to/backup-destination:/mnt/destinations/local
+      # Optional: Podman socket for Pod Management (powerful host access).
+      # - /run/user/1000/podman/podman.sock:/run/podman/podman.sock
+    security_opt:
+      - no-new-privileges:true
+    # Uncomment and configure when using the Podman socket:
+    # environment:
+    #   PODMAN_HOST: unix:///run/podman/podman.sock
+
+volumes:
+  lyd-backup-data:
