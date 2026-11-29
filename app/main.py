@@ -101,6 +101,9 @@ def init_db() -> None:
           created_at TEXT NOT NULL
         );
         """)
+        task_columns = {row[1] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()}
+        if "backup_mode" not in task_columns:
+            conn.execute("ALTER TABLE tasks ADD COLUMN backup_mode TEXT NOT NULL DEFAULT 'copy'")
     sync_schedules()
 
 
@@ -242,6 +245,10 @@ def run_task(task_id: int) -> None:
             if not Path(source).exists():
                 raise RuntimeError(f"Source path does not exist inside the container: {source}")
 
+            backup_mode = task["backup_mode"] if "backup_mode" in task.keys() else "copy"
+            if backup_mode == "versioned":
+                version_stamp = datetime.now(LOCAL_TZ).strftime("%Y%m%d-%H%M%S")
+                destination = destination.rstrip("/") + f"/versions/{version_stamp}"
             cmd = ["rclone", "copy", source, destination, "--stats", "1s", "--stats-one-line", "--log-level", "INFO", "--config", str(RCLONE_CONFIG), "--create-empty-src-dirs"]
             excludes = [x.strip() for x in task["excludes"].split(",") if x.strip()]
             for pattern in excludes:
@@ -255,10 +262,14 @@ def run_task(task_id: int) -> None:
                     pct, done, all_bytes = parse_progress(clean)
                     if done:
                         transferred, total = done, all_bytes
-                    if pct is not None:
-                        update_run(run_id, progress=pct, transferred=transferred, total=total)
-                        with ACTIVE_GUARD:
-                            ACTIVE[task_id].update(progress=pct, line=clean)
+                    if pct is not None or done:
+                        update_run(run_id, progress=pct if pct is not None else get_run_progress(run_id), transferred=transferred, total=total)
+                    with ACTIVE_GUARD:
+                        if task_id in ACTIVE:
+                            ACTIVE[task_id].update(
+                                progress=pct if pct is not None else ACTIVE[task_id].get("progress", 0),
+                                transferred=transferred, total=total, line=clean
+                            )
                     if "ERROR" in clean.upper() or "FAILED" in clean.upper():
                         failed_files.append(clean[-500:])
                 code = proc.wait()
@@ -356,16 +367,18 @@ def dashboard(request: Request):
 @app.post("/tasks")
 def create_task(
     request: Request, name: str = Form(...), source: str = Form(...), destination: str = Form(...),
-    excludes: str = Form(""), schedule_type: str = Form("daily"), schedule_time: str = Form("02:00"),
+    backup_mode: str = Form("copy"), excludes: str = Form(""), schedule_type: str = Form("daily"), schedule_time: str = Form("02:00"),
     schedule_day: str = Form("0"), cron_expr: str = Form(""), podman_targets: str = Form("")
 ):
     require_auth(request)
     if schedule_type not in {"hourly", "daily", "weekly", "monthly", "cron"}:
         raise HTTPException(400, "Invalid schedule type")
+    if backup_mode not in {"copy", "versioned"}:
+        raise HTTPException(400, "Invalid backup mode")
     with db() as conn:
-        cur = conn.execute("""INSERT INTO tasks(name,source,destination,excludes,schedule_type,schedule_time,schedule_day,cron_expr,podman_targets,created_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?)""",
-          (name.strip(), source.strip(), destination.strip(), excludes.strip(), schedule_type, schedule_time, schedule_day, cron_expr.strip(), podman_targets.strip(), now_iso()))
+        cur = conn.execute("""INSERT INTO tasks(name,source,destination,backup_mode,excludes,schedule_type,schedule_time,schedule_day,cron_expr,podman_targets,created_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+          (name.strip(), source.strip(), destination.strip(), backup_mode, excludes.strip(), schedule_type, schedule_time, schedule_day, cron_expr.strip(), podman_targets.strip(), now_iso()))
         task_id = cur.lastrowid
         task = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
     schedule_for_task(task)
@@ -534,6 +547,26 @@ def browse_rclone_remote(request: Request, name: str, path: str = ""):
         raise HTTPException(502, "rclone returned an invalid folder listing.")
     folders = [entry.get("Name", "") for entry in entries if entry.get("IsDir") and entry.get("Name")]
     return JSONResponse({"ok": True, "path": path, "folders": folders})
+
+
+@app.get("/connections/rclone/{name}/suggest")
+def suggest_rclone_folders(request: Request, name: str, path: str = "", prefix: str = ""):
+    require_auth(request)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name):
+        raise HTTPException(400, "Invalid remote name.")
+    if path.startswith("/") or "\x00" in path or any(part == ".." for part in path.split("/")):
+        raise HTTPException(400, "Invalid remote folder path.")
+    remote_path = f"{name}:{path.strip('/')}" if path.strip("/") else f"{name}:"
+    result = rclone_call(["lsjson", remote_path, "--dirs-only", "--max-depth", "1"], timeout=45)
+    if result.returncode != 0:
+        return JSONResponse({"ok": False, "folders": [], "message": (result.stderr or result.stdout or "Could not list folders.")[-500:]}, status_code=400)
+    try:
+        entries = json.loads(result.stdout or "[]")
+    except json.JSONDecodeError:
+        raise HTTPException(502, "rclone returned an invalid folder listing.")
+    folders = sorted(entry.get("Name", "") for entry in entries
+                     if entry.get("IsDir") and entry.get("Name", "").lower().startswith(prefix.lower()))
+    return JSONResponse({"ok": True, "folders": folders})
 
 
 @app.post("/connections/path")
