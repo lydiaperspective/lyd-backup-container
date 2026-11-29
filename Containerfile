@@ -13,6 +13,7 @@ WORKDIR /opt/lyd-backup
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 COPY app ./app
+RUN python -m compileall -q app
 
 RUN mkdir -p /data/rclone /data/logs /mnt/sources /mnt/destinations \
     && useradd --uid 10001 --create-home appuser \
