@@ -247,7 +247,7 @@ def run_task(task_id: int) -> None:
 
             backup_mode = task["backup_mode"] if "backup_mode" in task.keys() else "copy"
             if backup_mode == "versioned":
-                version_stamp = datetime.now(LOCAL_TZ).strftime("%Y%m%d-%H%M%S")
+                version_stamp = datetime.now(LOCAL_TZ).strftime("%Y%m%d-%H%M%S-%f")
                 destination = destination.rstrip("/") + f"/versions/{version_stamp}"
             cmd = ["rclone", "copy", source, destination, "--stats", "1s", "--stats-one-line", "--log-level", "INFO", "--config", str(RCLONE_CONFIG), "--create-empty-src-dirs"]
             excludes = [x.strip() for x in task["excludes"].split(",") if x.strip()]
