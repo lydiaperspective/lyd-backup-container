@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
@@ -423,7 +423,115 @@ def add_rclone_connection(
     with db() as conn:
         conn.execute("INSERT INTO connections(name,remote_type,remote_path,created_at) VALUES(?,?,?,?)",
                      (name, remote_type.strip(), remote_path.strip(), now_iso()))
+    try:
+        os.chmod(RCLONE_CONFIG, 0o600)
+    except OSError:
+        pass
     return RedirectResponse("/", status_code=303)
+
+
+RCLONE_PROVIDER_FIELDS = {
+    "drive": {"client_id", "client_secret", "token", "scope"},
+    "onedrive": {"client_id", "client_secret", "token", "drive_id", "drive_type"},
+    "dropbox": {"client_id", "client_secret", "token"},
+    "s3": {"provider", "access_key_id", "secret_access_key", "region", "endpoint"},
+    "b2": {"account", "key"},
+    "sftp": {"host", "user", "port", "pass", "key_file"},
+    "webdav": {"url", "vendor", "user", "pass"},
+}
+RCLONE_OAUTH_TYPES = {"drive", "onedrive", "dropbox"}
+
+
+def rclone_call(args: list[str], timeout: int = 45) -> subprocess.CompletedProcess[str]:
+    RCLONE_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        ["rclone", "--config", str(RCLONE_CONFIG), *args],
+        capture_output=True, text=True, timeout=timeout, check=False,
+        env={**os.environ, "RCLONE_CONFIG": str(RCLONE_CONFIG)}
+    )
+    try:
+        os.chmod(RCLONE_CONFIG, 0o600)
+    except OSError:
+        pass
+    return result
+
+
+@app.post("/connections/rclone/wizard")
+def create_rclone_remote(
+    request: Request, name: str = Form(...), remote_type: str = Form(...),
+    options: str = Form("{}")
+):
+    require_auth(request)
+    name = name.strip()
+    kind = remote_type.strip().lower()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name):
+        raise HTTPException(400, "Remote name may contain only letters, numbers, underscores and hyphens.")
+    if kind not in RCLONE_PROVIDER_FIELDS:
+        raise HTTPException(400, "Unsupported provider. Choose one of the listed providers.")
+    try:
+        values = json.loads(options)
+    except (TypeError, json.JSONDecodeError):
+        raise HTTPException(400, "Invalid provider options.")
+    if not isinstance(values, dict) or set(values) - RCLONE_PROVIDER_FIELDS[kind]:
+        raise HTTPException(400, "Unsupported provider option.")
+    if kind in RCLONE_OAUTH_TYPES and not str(values.get("token", "")).strip():
+        raise HTTPException(400, "OAuth token is required. Generate it with rclone authorize on a computer with a browser.")
+    required = {
+        "s3": ("provider",), "b2": ("account", "key"),
+        "sftp": ("host", "user"), "webdav": ("url", "vendor")
+    }.get(kind, ())
+    missing = [key for key in required if not str(values.get(key, "")).strip()]
+    if missing:
+        raise HTTPException(400, "Missing required fields: " + ", ".join(missing))
+    with db() as conn:
+        exists = conn.execute("SELECT 1 FROM connections WHERE name=?", (name,)).fetchone()
+    if exists:
+        raise HTTPException(409, "A connection with that name already exists.")
+    args = ["config", "create", name, kind, "--non-interactive", "--obscure"]
+    for key, value in values.items():
+        if value is not None and str(value).strip():
+            args.append(f"{key}={str(value).strip()}")
+    result = rclone_call(args, timeout=90)
+    if result.returncode != 0:
+        # Avoid echoing command arguments: they may contain credentials.
+        detail = (result.stderr or result.stdout or "rclone could not create this remote").strip()
+        raise HTTPException(400, detail[-1200:])
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO connections(name,remote_type,remote_path,created_at) VALUES(?,?,?,?)",
+            (name, kind, f"{name}:", now_iso())
+        )
+    return RedirectResponse("/", status_code=303)
+
+
+@app.post("/connections/rclone/{name}/test")
+def test_rclone_remote(request: Request, name: str):
+    require_auth(request)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name):
+        raise HTTPException(400, "Invalid remote name.")
+    result = rclone_call(["lsf", f"{name}:", "--max-depth", "1"], timeout=60)
+    if result.returncode == 0:
+        return JSONResponse({"ok": True, "message": "Connection test succeeded."})
+    return JSONResponse({"ok": False, "message": (result.stderr or result.stdout or "Connection test failed.")[-1000:]}, status_code=400)
+
+
+@app.get("/connections/rclone/{name}/browse")
+def browse_rclone_remote(request: Request, name: str, path: str = ""):
+    require_auth(request)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name):
+        raise HTTPException(400, "Invalid remote name.")
+    if path.startswith("/") or "\\x00" in path or any(part == ".." for part in path.split("/")):
+        raise HTTPException(400, "Invalid remote folder path.")
+    remote_path = f"{name}:{path.strip('/')}" if path.strip("/") else f"{name}:"
+    result = rclone_call(["lsjson", remote_path, "--dirs-only", "--max-depth", "1"], timeout=60)
+    if result.returncode != 0:
+        return JSONResponse({"ok": False, "message": (result.stderr or result.stdout or "Could not browse remote.")[-1000:]}, status_code=400)
+    try:
+        entries = json.loads(result.stdout or "[]")
+    except json.JSONDecodeError:
+        raise HTTPException(502, "rclone returned an invalid folder listing.")
+    folders = [entry.get("Name", "") for entry in entries if entry.get("IsDir") and entry.get("Name")]
+    return JSONResponse({"ok": True, "path": path, "folders": folders})
 
 
 @app.post("/connections/path")
@@ -450,10 +558,13 @@ def add_path_connection(
 def delete_connection(request: Request, connection_id: int):
     require_auth(request)
     with db() as conn:
-        row = conn.execute("SELECT name FROM connections WHERE id=?", (connection_id,)).fetchone()
+        row = conn.execute("SELECT name, remote_type FROM connections WHERE id=?", (connection_id,)).fetchone()
         if row:
+            if row["remote_type"] in RCLONE_PROVIDER_FIELDS:
+                result = rclone_call(["config", "delete", row["name"]], timeout=30)
+                if result.returncode != 0:
+                    raise HTTPException(400, (result.stderr or "Could not remove rclone remote.")[-1000:])
             conn.execute("DELETE FROM connections WHERE id=?", (connection_id,))
-            # Keep config credentials intact unless the user removes them in rclone.
     return RedirectResponse("/", status_code=303)
 
 
