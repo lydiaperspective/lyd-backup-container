@@ -13,14 +13,33 @@ A self-hosted backup manager designed for Podman. It provides a web UI for defin
 - Optional Podman container/pod stop-and-restart around a backup.
 - SQLite persistence; backup history survives container restarts.
 
+## Your configured storage layout
+
+The Compose file maps your host paths into the application container as follows:
+
+| Host path | Container path | Access |
+|---|---|---|
+| `/var/lydsrv/Config` | `/sources/Config` | Read-only |
+| `/var/lydsrv/Storage` | `/sources/Storage` | Read-only |
+| `/var/lydsrv/Media` | `/sources/Media` | Read-only |
+| `/var/lydsrv/Pictures` | `/sources/Pictures` | Read-only |
+| `/var/lydsrv/Pods` | `/sources/Pods` | Read-only |
+| `/var/lydsrv/Backups` | `/sources/Backups` | Read-only |
+| `/var/lydsrv/Mnt/USBRaid` | `/destinations/USBRaid` | Read/write |
+| Host rclone mount directory | `/destinations/rclone` | Read/write |
+
+The rclone bind mount currently assumes the host-side mountpoint is `/var/lydsrv/Mnt/Rclone`. If your actual host mountpoint is different, change the left side of that volume entry in `compose.yaml`; keep `/destinations/rclone` as the container path. Ensure the rclone mount is available on the host before starting backups.
+
+Create tasks using the **container paths** in the table. For example, to back up Config to the USB RAID, use source `/sources/Config` and destination `/destinations/USBRaid/Config`. To target the rclone-mounted directory, use a destination such as `/destinations/rclone/Config`.
+
 ## Quick start (Podman)
 
 1. Copy `.env.example` to `.env` and set a strong `APP_PASSWORD`.
-2. Review and edit `compose.yaml` to mount the source data and destination paths you want to back up.
+2. Review `compose.yaml`. Confirm the host-side rclone mountpoint and ensure all listed source/destination directories exist.
 3. Start the service:
 
    ```sh
-   podman compose up -d
+   podman compose up -d --build
    ```
 
 4. Open `http://localhost:8080` and sign in with `ADMIN_USER` / `APP_PASSWORD`.
@@ -32,9 +51,10 @@ To use Pod Management, mount the host Podman socket at `/run/podman/podman.sock`
 ## Storage connections
 
 - **Local / NFS / SMB:** mount the filesystem into the container, then register its container path in **Connections**. For NFS/SMB, configure the mount on the host and bind-mount it read/write. The web UI registers and validates an existing mount; it does not run host mount commands.
-- **rclone:** add a remote in **Connections**. The app stores the rclone configuration under the persistent `/data/rclone` volume. Use rclone's remote name/path syntax, for example `myremote:backups/server`. Backups transfer directly to the remote with `rclone copy`; the current version does not create a FUSE-mounted cloud filesystem.
+- **rclone remote transfers:** add a remote in **Connections**. The app stores the rclone configuration under the persistent `/data/rclone` volume. Use rclone's remote name/path syntax, for example `myremote:backups/server`. Backups transfer directly to the remote with `rclone copy`.
+- **rclone mounted directory:** the Compose configuration exposes the host mountpoint at `/destinations/rclone`. This is a filesystem path destination. It is distinct from an rclone remote configured in the app.
 
-A destination is either a local path or an rclone remote path. Sources are local paths visible inside the container. The app never mounts host shares itself; it manages paths already mounted into the container.
+A destination can be a local path or an rclone remote path. Sources are local paths visible inside the container. The app does not mount host shares or rclone FUSE mounts itself.
 
 ## Scheduling
 
