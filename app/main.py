@@ -488,6 +488,8 @@ def create_rclone_remote(
     if exists:
         raise HTTPException(409, "A connection with that name already exists.")
     args = ["config", "create", name, kind, "--non-interactive", "--obscure"]
+    if kind in RCLONE_OAUTH_TYPES:
+        args.append("config_is_local=false")
     for key, value in values.items():
         if value is not None and str(value).strip():
             args.append(f"{key}={str(value).strip()}")
