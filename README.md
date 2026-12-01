@@ -75,6 +75,7 @@ Schedules are evaluated in the container's local timezone. Set `TZ` in `.env` (f
 - Start with a test backup and verify the destination before relying on this service.
 - **Copy mode** uses rclone copy semantics: it adds/updates destination files and does not delete destination-only files.
 - **Versioned mode** writes each run to a unique timestamped subfolder under `versions/YYYYMMDD-HHMMSS` inside the configured destination. It preserves earlier runs and does not prune old versions automatically.
+- **Compress before upload** creates a `.tar.gz` archive of the source, applies the task's exclude patterns, uploads the archive to the destination, and removes the temporary local archive afterward. With Copy mode the archive name is stable and replaced on later runs; with Versioned mode each archive is stored in that run's timestamped version folder. Compression needs temporary free space in the persistent `/data` volume at least as large as the archive being created.
 - The task destination field suggests existing folders on configured rclone remotes as you type (for example, `gdrive:/Backups/`). Live progress is polled from the running rclone process approximately once per second.
 - Stopping a selected container/pod is disruptive. The app attempts to restart it even when a backup fails.
 - The Podman socket effectively grants control over the host's containers. Do not expose this UI to the public internet without additional network-level protection.
