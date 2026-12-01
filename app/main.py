@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
+import tarfile
+import tempfile
 import secrets
 import shlex
 import sqlite3
@@ -104,6 +107,8 @@ def init_db() -> None:
         task_columns = {row[1] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()}
         if "backup_mode" not in task_columns:
             conn.execute("ALTER TABLE tasks ADD COLUMN backup_mode TEXT NOT NULL DEFAULT 'copy'")
+        if "compress" not in task_columns:
+            conn.execute("ALTER TABLE tasks ADD COLUMN compress INTEGER NOT NULL DEFAULT 0")
     sync_schedules()
 
 
@@ -249,35 +254,59 @@ def run_task(task_id: int) -> None:
             if backup_mode == "versioned":
                 version_stamp = datetime.now(LOCAL_TZ).strftime("%Y%m%d-%H%M%S-%f")
                 destination = destination.rstrip("/") + f"/versions/{version_stamp}"
-            cmd = ["rclone", "copy", source, destination, "--stats", "1s", "--stats-one-line", "--log-level", "INFO", "--config", str(RCLONE_CONFIG), "--create-empty-src-dirs"]
             excludes = [x.strip() for x in task["excludes"].split(",") if x.strip()]
-            for pattern in excludes:
-                cmd.extend(["--exclude", pattern])
-            output_lines.append("$ " + shlex.join(cmd))
-            with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env={**os.environ, "RCLONE_CONFIG": str(RCLONE_CONFIG)}) as proc:
-                assert proc.stdout is not None
-                for line in proc.stdout:
-                    clean = line.rstrip()
-                    output_lines.append(clean)
-                    pct, done, all_bytes = parse_progress(clean)
-                    if done:
-                        transferred, total = done, all_bytes
-                    if pct is not None or done:
-                        update_run(run_id, progress=pct if pct is not None else get_run_progress(run_id), transferred=transferred, total=total)
+            compress = bool(task["compress"]) if "compress" in task.keys() else False
+            upload_source = source
+            upload_destination = destination
+            temp_context = tempfile.TemporaryDirectory(prefix="lyd-backup-", dir=str(DATA_DIR)) if compress else None
+            try:
+                if compress:
+                    source_path = Path(source)
+                    archive_path = Path(temp_context.name) / f"{source_path.name or 'backup'}.tar.gz"
                     with ACTIVE_GUARD:
-                        if task_id in ACTIVE:
-                            ACTIVE[task_id].update(
-                                progress=pct if pct is not None else ACTIVE[task_id].get("progress", 0),
-                                transferred=transferred, total=total, line=clean
-                            )
-                    if "ERROR" in clean.upper() or "FAILED" in clean.upper():
-                        failed_files.append(clean[-500:])
-                code = proc.wait()
-            if code != 0:
-                final_status = "failed"
-                error = f"rclone exited with code {code}"
-            else:
-                update_run(run_id, progress=100)
+                        ACTIVE[task_id].update(progress=0, line="Creating compressed archive")
+                    def archive_filter(member: tarfile.TarInfo):
+                        relative = member.name
+                        if any(fnmatch.fnmatch(relative, pattern) or fnmatch.fnmatch(Path(relative).name, pattern) for pattern in excludes):
+                            return None
+                        return member
+                    with tarfile.open(archive_path, "w:gz") as archive:
+                        archive.add(source, arcname=source_path.name or "backup", filter=archive_filter)
+                    upload_source = str(archive_path)
+                    upload_destination = destination.rstrip("/") + "/" + archive_path.name
+                    cmd = ["rclone", "copyto", upload_source, upload_destination, "--stats", "1s", "--stats-one-line", "--log-level", "INFO", "--config", str(RCLONE_CONFIG)]
+                else:
+                    cmd = ["rclone", "copy", upload_source, upload_destination, "--stats", "1s", "--stats-one-line", "--log-level", "INFO", "--config", str(RCLONE_CONFIG), "--create-empty-src-dirs"]
+                    for pattern in excludes:
+                        cmd.extend(["--exclude", pattern])
+                output_lines.append("$ " + shlex.join(cmd))
+                with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env={**os.environ, "RCLONE_CONFIG": str(RCLONE_CONFIG)}) as proc:
+                    assert proc.stdout is not None
+                    for line in proc.stdout:
+                        clean = line.rstrip()
+                        output_lines.append(clean)
+                        pct, done, all_bytes = parse_progress(clean)
+                        if done:
+                            transferred, total = done, all_bytes
+                        if pct is not None or done:
+                            update_run(run_id, progress=pct if pct is not None else get_run_progress(run_id), transferred=transferred, total=total)
+                        with ACTIVE_GUARD:
+                            if task_id in ACTIVE:
+                                ACTIVE[task_id].update(
+                                    progress=pct if pct is not None else ACTIVE[task_id].get("progress", 0),
+                                    transferred=transferred, total=total, line=clean
+                                )
+                        if "ERROR" in clean.upper() or "FAILED" in clean.upper():
+                            failed_files.append(clean[-500:])
+                    code = proc.wait()
+                if code != 0:
+                    final_status = "failed"
+                    error = f"rclone exited with code {code}"
+                else:
+                    update_run(run_id, progress=100)
+            finally:
+                if temp_context:
+                    temp_context.cleanup()
         except Exception as exc:
             final_status = "failed"
             error = str(exc)
@@ -367,7 +396,7 @@ def dashboard(request: Request):
 @app.post("/tasks")
 def create_task(
     request: Request, name: str = Form(...), source: str = Form(...), destination: str = Form(...),
-    backup_mode: str = Form("copy"), excludes: str = Form(""), schedule_type: str = Form("daily"), schedule_time: str = Form("02:00"),
+    backup_mode: str = Form("copy"), compress: str = Form(""), excludes: str = Form(""), schedule_type: str = Form("daily"), schedule_time: str = Form("02:00"),
     schedule_day: str = Form("0"), cron_expr: str = Form(""), podman_targets: str = Form("")
 ):
     require_auth(request)
@@ -375,10 +404,11 @@ def create_task(
         raise HTTPException(400, "Invalid schedule type")
     if backup_mode not in {"copy", "versioned"}:
         raise HTTPException(400, "Invalid backup mode")
+    compress_enabled = compress.lower() in {"1", "true", "on", "yes"}
     with db() as conn:
-        cur = conn.execute("""INSERT INTO tasks(name,source,destination,backup_mode,excludes,schedule_type,schedule_time,schedule_day,cron_expr,podman_targets,created_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-          (name.strip(), source.strip(), destination.strip(), backup_mode, excludes.strip(), schedule_type, schedule_time, schedule_day, cron_expr.strip(), podman_targets.strip(), now_iso()))
+        cur = conn.execute("""INSERT INTO tasks(name,source,destination,backup_mode,compress,excludes,schedule_type,schedule_time,schedule_day,cron_expr,podman_targets,created_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+          (name.strip(), source.strip(), destination.strip(), backup_mode, int(compress_enabled), excludes.strip(), schedule_type, schedule_time, schedule_day, cron_expr.strip(), podman_targets.strip(), now_iso()))
         task_id = cur.lastrowid
         task = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
     schedule_for_task(task)
